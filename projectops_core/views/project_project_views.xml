@@ -78,6 +78,51 @@
         </field>
     </record>
 
+    <record id="projectops_project_view_form" model="ir.ui.view">
+        <field name="name">project.project.form.projectops</field>
+        <field name="model">project.project</field>
+        <field name="inherit_id" ref="project.edit_project"/>
+        <field name="arch" type="xml">
+            <xpath expr="//form/header" position="inside">
+                <button name="action_activate"
+                        string="Activate Project"
+                        type="object"
+                        class="oe_highlight"
+                        groups="projectops_core.group_projectops_project_manager"
+                        invisible="state != 'draft'"/>
+                <field name="state"
+                       string="Project Status"
+                       widget="statusbar"
+                       statusbar_visible="draft,in_progress,completed"
+                       readonly="1"/>
+            </xpath>
+            <xpath expr="//sheet/div[@class='oe_title']/h1" position="after">
+                <div class="o_row">
+                    <span class="me-2">Project Code</span>
+                    <field name="project_code" readonly="1" nolabel="1"/>
+                </div>
+            </xpath>
+            <xpath expr="//sheet/group[not(ancestor::group)]" position="replace">
+                <group col="2">
+                    <group string="Project Information">
+                        <field name="name" string="Project Name"/>
+                        <field name="customer_id" string="Customer"/>
+                        <field name="owner_user_id" string="Project Manager"/>
+                    </group>
+                    <group string="Schedule">
+                        <field name="start_date" string="Start Date"/>
+                        <field name="end_date" string="Planned End Date"/>
+                    </group>
+                </group>
+                <group string="Financial Planning">
+                    <field name="currency_id" string="Currency"/>
+                    <field name="contract_value" string="Contract Value"/>
+                    <field name="cost_budget" string="Cost Budget"/>
+                </group>
+            </xpath>
+        </field>
+    </record>
+
     <record id="action_projectops_projects" model="ir.actions.act_window">
         <field name="name">Projects</field>
         <field name="res_model">project.project</field>
