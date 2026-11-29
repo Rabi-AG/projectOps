@@ -205,6 +205,40 @@
         </field>
     </record>
 
+    <record id="projectops_assignment_view_list" model="ir.ui.view">
+        <field name="name">projectops.assignment.list.workspace</field>
+        <field name="model">projectops.assignment</field>
+        <field name="arch" type="xml">
+            <list string="Team Members">
+                <field name="user_id" string="Team Member"/>
+                <field name="project_role" string="Project Role"/>
+                <field name="start_date" string="Start Date"/>
+                <field name="end_date" string="End Date"/>
+                <field name="active" string="Active"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="projectops_assignment_view_form" model="ir.ui.view">
+        <field name="name">projectops.assignment.form.workspace</field>
+        <field name="model">projectops.assignment</field>
+        <field name="arch" type="xml">
+            <form string="Project Assignment">
+                <sheet>
+                    <group>
+                        <field name="project_id" invisible="1" readonly="1"/>
+                        <field name="user_id"/>
+                        <field name="project_role"/>
+                        <field name="start_date"/>
+                        <field name="end_date"/>
+                        <field name="active"/>
+                    </group>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
     <record id="projectops_project_view_form" model="ir.ui.view">
         <field name="name">project.project.form.projectops</field>
         <field name="model">project.project</field>
@@ -271,6 +305,14 @@
                     <group string="Tasks" col="1">
                         <field name="tasks" mode="list,form" nolabel="1"
                                context="{'default_project_id': id, 'list_view_ref': 'projectops_core.projectops_task_view_list', 'form_view_ref': 'projectops_core.projectops_task_view_form'}"/>
+                    </group>
+                </page>
+            </xpath>
+            <xpath expr="//form/sheet/notebook/page[@name='projectops_milestones_tasks']" position="after">
+                <page name="projectops_team" string="Team">
+                    <group string="Team Members" col="1">
+                        <field name="assignment_ids" mode="list,form" nolabel="1"
+                               context="{'active_test': False, 'default_project_id': id, 'list_view_ref': 'projectops_core.projectops_assignment_view_list', 'form_view_ref': 'projectops_core.projectops_assignment_view_form'}"/>
                     </group>
                 </page>
             </xpath>
