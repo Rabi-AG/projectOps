@@ -89,7 +89,7 @@ flowchart TD
     MOD -. future .-> TEST[Automated tests]
 ```
 
-The solid connection represents code that exists today. Dashed connections represent planned additions, not implemented functionality.
+The solid connection represents code that exists today. Dashed connections represent planned additions, not implemented functionality..
 
 ---
 
