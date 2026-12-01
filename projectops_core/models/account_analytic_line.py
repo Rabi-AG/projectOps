@@ -30,6 +30,13 @@ class AccountAnalyticLine(models.Model):
         index=True,
         help='Current submission and approval status of the worklog.',
     )
+    approval_log_ids = fields.One2many(
+        'projectops.approval.log',
+        'worklog_id',
+        string='Approval History',
+        readonly=True,
+        help='Chronological record of approval and rejection decisions for this worklog.',
+    )
 
     @api.constrains('unit_amount', 'project_id')
     def _check_worklog_hours_positive(self):
@@ -171,4 +178,54 @@ class AccountAnalyticLine(models.Model):
             ).write({
                 'status': 'submitted',
                 'hourly_rate_snapshot': rate,
+            })
+
+    def _review_worklogs(self, decision, comment=False):
+        self.check_access('write')
+        approval_log = self.env['projectops.approval.log']
+        for worklog in self:
+            if not worklog.project_id:
+                raise ValidationError("A project is required to review a worklog.")
+            approval_log._check_reviewer_authorized(worklog.project_id)
+            if worklog.status != 'submitted':
+                raise UserError(f"Only submitted worklogs can be {decision}.")
+            submitter = worklog.user_id or worklog.employee_id.user_id
+            if submitter == self.env.user:
+                raise UserError("Users cannot approve or reject their own worklogs.")
+
+            worklog.sudo().with_context(_projectops_workflow_transition=True).write({
+                'status': decision,
+            })
+            approval_log.sudo().create({
+                'approver_user_id': self.env.user.id,
+                'worklog_id': worklog.id,
+                'decision': decision,
+                'comment': comment or False,
+            })
+
+    def action_approve(self, comment=False):
+        """Approve submitted worklogs and record approval history."""
+        self._review_worklogs('approved', comment=comment)
+
+    def action_reject(self, comment=False):
+        """Reject submitted worklogs and record rejection history."""
+        self._review_worklogs('rejected', comment=comment)
+
+    def action_reset_to_draft(self):
+        """Reset rejected worklogs back to draft for editing and resubmission."""
+        self.check_access('read')
+        approval_log = self.env['projectops.approval.log']
+        for worklog in self:
+            if not worklog.project_id:
+                raise ValidationError("A project is required to reset a worklog.")
+            if worklog.status == 'approved':
+                raise UserError("Approved worklogs are permanently locked and cannot be reset to draft.")
+            if worklog.status != 'rejected':
+                raise UserError("Only rejected worklogs can be reset to draft.")
+            submitter = worklog.user_id or worklog.employee_id.user_id
+            if submitter != self.env.user:
+                approval_log._check_reviewer_authorized(worklog.project_id)
+
+            worklog.sudo().with_context(_projectops_workflow_transition=True).write({
+                'status': 'draft',
             })

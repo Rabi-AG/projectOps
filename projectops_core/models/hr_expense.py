@@ -74,6 +74,13 @@ class HrExpense(models.Model):
         index=True,
         help='Current ProjectOps submission and approval status of the expense.',
     )
+    approval_log_ids = fields.One2many(
+        'projectops.approval.log',
+        'expense_id',
+        string='Approval History',
+        readonly=True,
+        help='Chronological record of approval and rejection decisions for this expense.',
+    )
 
     @api.depends('employee_id.user_id')
     def _compute_submitter_user_id(self):
@@ -219,4 +226,53 @@ class HrExpense(models.Model):
             expense.sudo().with_context(_projectops_workflow_transition=True).write({
                 'status': 'submitted',
                 'approval_state': 'submitted',
+            })
+
+    def _review_expenses(self, decision, comment=False):
+        self.check_access('write')
+        approval_log = self.env['projectops.approval.log']
+        target_approval_state = 'approved' if decision == 'approved' else 'refused'
+        for expense in self:
+            approval_log._check_reviewer_authorized(expense.project_id)
+            if expense.status != 'submitted':
+                raise UserError(f"Only submitted expenses can be {decision}.")
+            submitter = expense.submitter_user_id or expense.employee_id.user_id
+            if submitter == self.env.user:
+                raise UserError("Users cannot approve or reject their own expenses.")
+
+            expense.sudo().with_context(_projectops_workflow_transition=True).write({
+                'status': decision,
+                'approval_state': target_approval_state,
+            })
+            approval_log.sudo().create({
+                'approver_user_id': self.env.user.id,
+                'expense_id': expense.id,
+                'decision': decision,
+                'comment': comment or False,
+            })
+
+    def action_approve(self, comment=False):
+        """Approve submitted expenses and record approval history."""
+        self._review_expenses('approved', comment=comment)
+
+    def action_reject(self, comment=False):
+        """Reject submitted expenses and record rejection history."""
+        self._review_expenses('rejected', comment=comment)
+
+    def action_reset_to_draft(self):
+        """Reset rejected expenses back to draft for editing and resubmission."""
+        self.check_access('read')
+        approval_log = self.env['projectops.approval.log']
+        for expense in self:
+            if expense.status == 'approved':
+                raise UserError("Approved expenses are permanently locked and cannot be reset to draft.")
+            if expense.status != 'rejected':
+                raise UserError("Only rejected expenses can be reset to draft.")
+            submitter = expense.submitter_user_id or expense.employee_id.user_id
+            if submitter != self.env.user:
+                approval_log._check_reviewer_authorized(expense.project_id)
+
+            expense.sudo().with_context(_projectops_workflow_transition=True).write({
+                'status': 'draft',
+                'approval_state': False,
             })

@@ -83,11 +83,11 @@ Each stage contributes information to the next. Only approved worklogs and expen
 - Approval history must identify the approver.
 - The applicable hourly cost rate must be saved as a snapshot on each worklog (`hourly_rate_snapshot` on `account.analytic.line`) so later rate changes do not alter historical costs.
 
-**Implemented Step 3 baseline rules (Worklogs)**
+**Implemented Step 3–4 baseline rules (Worklogs)**
 
 - **Hourly rate source & visibility:** Hourly cost rates are stored on `hr.employee.hourly_cost` (`hr_hourly_cost`) and bidirectionally synced with `res.users.hourly_cost_rate`. Only Operations Managers, Project Managers, and Finance Officers can view or maintain hourly cost rates and `hourly_rate_snapshot`; Team Members cannot access cost rates (`BR-12`).
 - **Submission & locking:** Worklogs start in `draft` and transition to `submitted` via `action_submit()`. Hours (`unit_amount`) must be strictly positive, description (`name`) non-empty, `task_id` (if set) must belong to `project_id`, and the submitter must be the project owner, an active project assignee, or a Project/Operations Manager. Once submitted, worklogs are locked against edits or deletion.
-- **Planned Part 4 rejection/resubmission rule:** Rejected worklogs (`status = 'rejected'`) may only be reset to `draft` by the original submitter or a Project/Operations Manager for editing and resubmission; `approved` worklogs remain permanently locked.
+- **Approval, rejection & resubmission:** Submitted worklogs transition to `approved` via `action_approve(comment=False)` or `rejected` via `action_reject(comment=False)`. Operations Managers can review any project's worklogs; Project Managers can review only worklogs on projects they own (`owner_user_id`) or actively manage (`projectops.assignment` with `project_role = 'manager'`). Finance Officers are read-only. Self-approval and self-rejection are prevented (`BR-05`). Rejection comments are optional. Every decision creates an immutable `projectops.approval.log` entry. Rejected worklogs (`status = 'rejected'`) may be reset to `draft` via `action_reset_to_draft()` only by the original submitter or an authorized Project/Operations Manager for editing and resubmission; `approved` worklogs remain permanently locked.
 
 ## 7. Expense Submission and Approval
 
@@ -105,11 +105,11 @@ Each stage contributes information to the next. Only approved worklogs and expen
 - Pending and rejected expenses are excluded from recorded project cost.
 - Approval actions must be traceable to the person who made the decision.
 
-**Implemented Step 3 baseline rules (Expenses)**
+**Implemented Step 3–4 baseline rules (Expenses)**
 
 - **Mandatory receipt on submission:** Every `hr.expense` submitted via `action_submit()` must have at least one supporting receipt (`receipt_file`, `message_main_attachment_id`, or `ir.attachment` in `attachment_ids`). Draft expenses may be saved without a receipt while being prepared.
 - **Expense categories & validation:** Expenses use a standardized ProjectOps `category` (`travel`, `accommodation`, `meals`, `software`, `hardware`, `materials`, `other`), require a valid `project_id`, strictly positive amount (`total_amount` / `total_amount_currency`), non-empty description (`name`), and an authorized submitter on the project. Once submitted (`draft` → `submitted`), expenses are locked against edits or deletion.
-- **Planned Part 4 rejection/resubmission rule:** Rejected expenses (`status = 'rejected'` / `approval_state = 'refused'`) may only be reset to `draft` by the original submitter or a Project/Operations Manager for editing and resubmission; `approved` expenses remain permanently locked.
+- **Approval, rejection & resubmission:** Submitted expenses transition to `approved` (`approval_state = 'approved'`) via `action_approve(comment=False)` or `rejected` (`approval_state = 'refused'`) via `action_reject(comment=False)`. Operations Managers can review any project's expenses; Project Managers can review only expenses on projects they own (`owner_user_id`) or actively manage (`projectops.assignment` with `project_role = 'manager'`). Finance Officers remain read-only for segregation of duties. Self-approval and self-rejection are prevented (`BR-05`). Rejection comments are optional. Every decision creates an immutable `projectops.approval.log` entry. Rejected expenses (`status = 'rejected'`) may be reset to `draft` (`approval_state = False`) via `action_reset_to_draft()` only by the original submitter or an authorized Project/Operations Manager for editing and resubmission; `approved` expenses remain permanently locked.
 
 ## 8. Billing and Payment Workflow
 
@@ -178,6 +178,9 @@ The team must agree on health thresholds, final project-completion conditions, a
 | BR-18 | Worklogs and expenses are locked against edits and deletion once submitted (`status != 'draft'`). |
 | BR-19 | Every expense requires at least one supporting receipt attachment (`receipt_file` or `ir.attachment`) before submission (`action_submit()`). |
 | BR-20 | Hourly cost rates (`hr.employee.hourly_cost` / `res.users.hourly_cost_rate`) and `hourly_rate_snapshot` are hidden from Team Members and maintained only by authorized management/finance roles. |
+| BR-21 | Operations Managers can approve or reject submitted worklogs and expenses across all projects; Project Managers can approve or reject only on projects they own (`owner_user_id`) or actively manage (`projectops.assignment` with `project_role = 'manager'`). Finance Officers remain read-only on worklogs, expenses, and approval logs. |
+| BR-22 | Every approval or rejection decision creates an immutable `projectops.approval.log` record linked to exactly one worklog or one expense, recording `approver_user_id`, `decision`, `decided_at`, and optional `comment` (rejection reason is not mandatory). |
+| BR-23 | Rejected worklogs and expenses (`status = 'rejected'`) may be reset to `draft` (`action_reset_to_draft()`) only by the original submitter or an authorized Project/Operations Manager for editing and resubmission; `approved` records remain permanently locked. |
 
 ## 11. Validation and Security Rules
 
@@ -270,8 +273,8 @@ The source documents leave the following decisions unresolved:
 |---|---|
 | Customer and project access | Which roles may create and edit customers and projects? |
 | Project lifecycle | Who activates projects? Can projects be cancelled, archived, or reopened? |
-| Worklog approvals | Which roles approve worklogs? How are rejection and resubmission handled? |
-| Expense approvals | Who approves expenses? When are receipts mandatory? |
+| Worklog approvals | **Resolved (Step 4):** Operations Managers approve/reject across all projects; Project Managers approve/reject only on projects they own or actively manage; Finance Officers are read-only; self-approval is blocked; rejection comments are optional; rejected worklogs may be reset to `draft` by the submitter or an authorized manager. |
+| Expense approvals | **Resolved (Step 3–4):** Same approval authority, self-approval prevention, optional rejection comment, and `rejected` → `draft` resubmission rules as worklogs; receipts are mandatory on `action_submit()`. |
 | Approved records | How are corrections, cancellations, and reversals handled? |
 | Billing | Which invoice statuses and due-date rules apply? |
 | Payments | How are overpayments, refunds, and payment reversals handled? |

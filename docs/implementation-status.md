@@ -1,7 +1,7 @@
 # Implementation Status
 
-**Audit baseline:** repository inspection updated after Phase 5 Step 1, Step 2, and Step 3 backend implementation.  
-**Overall maturity:** Phase 5 backend foundation, delivery models, and worklog/expense submission models implemented (customer, project, assignments, milestones, tasks, progress, overdue detection, hourly rates, worklogs, expenses, security, and tests); approval workflows, cost/budget calculations, billing/payments, dashboards, reports, and UI views remain planned.
+**Audit baseline:** repository inspection updated after Phase 5 Step 1, Step 2, Step 3, and Step 4 backend implementation.  
+**Overall maturity:** Phase 5 backend foundation, delivery models, worklog/expense submission models, and approval workflows/history are implemented (customer, project, assignments, milestones, tasks, progress, overdue detection, hourly rates, worklogs, expenses, approvals, approval logs, security, and tests); cost/budget calculations, billing/payments, dashboards, reports, and UI views remain planned.
 
 This document separates repository evidence from planned requirements. A feature should only be marked implemented after its code, access controls, and relevant tests have been reviewed.
 
@@ -19,8 +19,9 @@ This document separates repository evidence from planned requirements. A feature
 | Tasks, progress & overdue | Implemented (backend) | `projectops_core/models/project_task.py` (`project.task`), `project_project.py` |
 | Hourly rates & Worklogs | Implemented (backend) | `projectops_core/models/res_users.py` (`res.users`, `hr.employee`), `projectops_core/models/account_analytic_line.py` (`account.analytic.line`) |
 | Expenses & Receipts | Implemented (backend) | `projectops_core/models/hr_expense.py` (`hr.expense`) |
-| Security & access rules | Implemented (Step 1–3) | `projectops_core/security/projectops_security.xml`, `ir.model.access.csv` |
-| Automated tests | Implemented (Step 1–3) | `projectops_core/tests/` (48 test methods / 72 tests passing in `projectops_dev`) |
+| Approval workflows & history | Implemented (backend, Step 4) | `projectops_core/models/projectops_approval_log.py` (`projectops.approval.log`), `account_analytic_line.py`, `hr_expense.py` |
+| Security & access rules | Implemented (Step 1–4) | `projectops_core/security/projectops_security.xml`, `ir.model.access.csv` |
+| Automated tests | Implemented (Step 1–4) | `projectops_core/tests/` (55 test methods / 81 tests passing in `projectops_dev`) |
 
 ## Feature status
 
@@ -31,9 +32,9 @@ This document separates repository evidence from planned requirements. A feature
 | Tasks and milestones | Backend implemented | Custom ProjectOps task/milestone views/actions |
 | Team assignments | Backend implemented | Assignment views/UI integration |
 | Worklogs | Backend implemented (Step 3) | Custom ProjectOps worklog views/actions |
-| Worklog approvals | Planned | No approval states transitions (`approved`/`rejected`), methods, or approval history |
+| Worklog approvals | Backend implemented (Step 4) | Approval UI buttons / rejection wizard views |
 | Expenses | Backend implemented (Step 3) | Custom ProjectOps expense views/actions |
-| Expense approvals | Planned | No approval logic, authorization checks, or approval history |
+| Expense approvals | Backend implemented (Step 4) | Approval UI buttons / rejection wizard views |
 | Cost calculations | Planned | No cost fields or calculation methods |
 | Budget utilization | Planned | No budget fields or utilization calculation |
 | Billing records | Planned | No project billing implementation |
@@ -41,8 +42,8 @@ This document separates repository evidence from planned requirements. A feature
 | Dashboards | Planned | No dashboard or analytical views |
 | Project health | Planned | No health field, thresholds, or display |
 | PDF reports | Planned | No QWeb report template or report action |
-| Security and permissions | Implemented (Step 1–3) | Rules for approvals, approval history, billing, and payments |
-| Automated tests | Implemented (Step 1–3) | Tests for approvals, costs, billing, payments, reporting, and UI |
+| Security and permissions | Implemented (Step 1–4) | Rules for billing and payments |
+| Automated tests | Implemented (Step 1–4) | Tests for costs, billing, payments, reporting, and UI |
 
 ## Repository components not found during the audit
 

@@ -297,5 +297,28 @@
             <field name="perm_unlink" eval="1"/>
         </record>
 
+        <!-- Approval Log Rules (projectops.approval.log) -->
+        <record id="rule_projectops_approval_log_team_member" model="ir.rule">
+            <field name="name">ProjectOps: Team Member read own approval logs</field>
+            <field name="model_id" ref="model_projectops_approval_log"/>
+            <field name="groups" eval="[(4, ref('group_projectops_team_member'))]"/>
+            <field name="domain_force">['&amp;', '|', ('project_id.owner_user_id', '=', user.id), ('project_id.assigned_user_ids', 'in', [user.id]), '|', ('worklog_id.user_id', '=', user.id), ('expense_id.submitter_user_id', '=', user.id)]</field>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+        </record>
+
+        <record id="rule_projectops_approval_log_manager_finance" model="ir.rule">
+            <field name="name">ProjectOps: Manager and Finance read all approval logs</field>
+            <field name="model_id" ref="model_projectops_approval_log"/>
+            <field name="groups" eval="[(4, ref('group_projectops_project_manager')), (4, ref('group_projectops_finance')), (4, ref('group_projectops_manager'))]"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+        </record>
+
     </data>
 </odoo>

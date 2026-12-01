@@ -8,3 +8,4 @@ from . import project_milestone
 from . import project_task
 from . import account_analytic_line
 from . import hr_expense
+from . import projectops_approval_log

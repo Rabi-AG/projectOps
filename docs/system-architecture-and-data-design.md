@@ -424,7 +424,7 @@ The following relationships are based on the supplied ERD.
 | User | Task | One-to-many | `assignee_user_id` |
 | Project | Worklog | One-to-many | `project_id` |
 | Task | Worklog | One-to-many | `task_id` |
-| User | Worklog | One-to-many | `submitted_by_user_id` |
+| User | Worklog | One-to-many | `user_id` |
 | Project | Expense | One-to-many | `project_id` |
 | User | Expense | One-to-many | `submitter_user_id` |
 | Project | Invoice | One-to-many | `project_id` |
