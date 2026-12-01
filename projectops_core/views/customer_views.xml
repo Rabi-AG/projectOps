@@ -30,7 +30,8 @@
                 <separator/>
                 <filter string="With ProjectOps Projects" name="projectops_with_projects" domain="[('projectops_project_ids', '!=', False)]"/>
                 <filter string="Without ProjectOps Projects" name="projectops_without_projects" domain="[('projectops_project_ids', '=', False)]"/>
-                <group>
+                <group> 
+                 
                     <filter string="City"
                             name="projectops_group_city"
                             context="{'group_by': 'city'}"/>

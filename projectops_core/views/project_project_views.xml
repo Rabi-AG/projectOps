@@ -83,13 +83,22 @@
         <field name="model">projectops.milestone</field>
         <field name="arch" type="xml">
             <list string="Milestones" default_order="sequence asc">
-                <field name="sequence" string="Sequence"/>
+                <field name="project_id" string="Project"/>
+                <field name="sequence" string="Sequence" optional="hide"/>
                 <field name="title" string="Milestone"/>
                 <field name="due_date" string="Due Date"/>
                 <field name="status" widget="badge"/>
                 <field name="task_count" string="Task Count" readonly="1"/>
             </list>
         </field>
+    </record>
+
+    <record id="action_projectops_milestones" model="ir.actions.act_window">
+        <field name="name">Milestones</field>
+        <field name="res_model">projectops.milestone</field>
+        <field name="view_mode">list,form</field>
+        <field name="view_id" ref="projectops_milestone_view_list"/>
+        <field name="target">current</field>
     </record>
 
     <record id="projectops_milestone_view_form" model="ir.ui.view">
@@ -140,15 +149,25 @@
         <field name="model">project.task</field>
         <field name="arch" type="xml">
             <list string="Tasks">
+                <field name="project_id" string="Project"/>
                 <field name="title" string="Task"/>
                 <field name="projectops_milestone_id" string="Milestone"/>
                 <field name="assignee_user_id" string="Assignee"/>
                 <field name="deadline" string="Deadline"/>
                 <field name="status" widget="badge"/>
-                <field name="progress" string="Progress (%)" widget="progressbar" readonly="1"/>
+                <field name="progress" string="Progress (%)"
+                    widget="progressbar" readonly="1"/>
                 <field name="is_overdue" string="Overdue" readonly="1"/>
             </list>
         </field>
+    </record>
+
+    <record id="action_projectops_tasks" model="ir.actions.act_window">
+        <field name="name">Tasks</field>
+        <field name="res_model">project.task</field>
+        <field name="view_mode">list,form</field>
+        <field name="view_id" ref="projectops_task_view_list"/>
+        <field name="target">current</field>
     </record>
 
     <record id="projectops_task_view_form" model="ir.ui.view">
@@ -209,7 +228,8 @@
         <field name="name">projectops.assignment.list.workspace</field>
         <field name="model">projectops.assignment</field>
         <field name="arch" type="xml">
-            <list string="Team Members">
+            <list string="Team Assignments">
+                <field name="project_id" string="Project"/>
                 <field name="user_id" string="Team Member"/>
                 <field name="project_role" string="Project Role"/>
                 <field name="start_date" string="Start Date"/>
@@ -217,6 +237,15 @@
                 <field name="active" string="Active"/>
             </list>
         </field>
+    </record>
+
+    <record id="action_projectops_team_assignments" model="ir.actions.act_window">
+        <field name="name">Team Assignments</field>
+        <field name="res_model">projectops.assignment</field>
+        <field name="view_mode">list,form</field>
+        <field name="view_id" ref="projectops_assignment_view_list"/>
+        <field name="context">{'active_test': False}</field>
+        <field name="target">current</field>
     </record>
 
     <record id="projectops_assignment_view_form" model="ir.ui.view">
