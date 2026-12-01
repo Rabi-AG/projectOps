@@ -1,15 +1,147 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <odoo>
+    <!-- Main ProjectOps application -->
     <menuitem
         id="menu_projectops_root"
         name="ProjectOps"
         sequence="10"
-    >
-        <menuitem
-            id="menu_projectops_projects"
-            name="Projects"
-            action="action_projectops_projects"
-            sequence="10"
-        />
-    </menuitem>
+    />
+
+    <!-- 1. Project Management -->
+    <menuitem
+        id="menu_projectops_project_management"
+        name="Project Management"
+        parent="menu_projectops_root"
+        sequence="10"
+    />
+
+    <!-- Existing Projects menu: action preserved -->
+    <menuitem
+        id="menu_projectops_projects"
+        name="Projects"
+        parent="menu_projectops_project_management"
+        action="action_projectops_projects"
+        sequence="10"
+    />
+
+    <menuitem
+        id="menu_projectops_milestones"
+        name="Milestones"
+        parent="menu_projectops_project_management"
+        action="action_projectops_milestones"
+        sequence="20"
+    />
+
+    <menuitem
+        id="menu_projectops_tasks"
+        name="Tasks"
+        parent="menu_projectops_project_management"
+        action="action_projectops_tasks"
+        sequence="30"
+    />
+
+    <menuitem
+        id="menu_projectops_team_assignments"
+        name="Team Assignments"
+        parent="menu_projectops_project_management"
+        action="action_projectops_team_assignments"
+        sequence="40"
+    />
+
+    <!-- 2. Customer Management -->
+    <menuitem
+        id="menu_projectops_customer_management"
+        name="Customer Management"
+        parent="menu_projectops_root"
+        sequence="20"
+    />
+
+    <!-- Existing Customers menu: action preserved -->
+    <menuitem
+        id="menu_projectops_customers"
+        name="Customers"
+        parent="menu_projectops_customer_management"
+        action="action_projectops_customers"
+        sequence="10"
+    />
+
+    <!-- 3. Time & Expenses -->
+    <menuitem
+        id="menu_projectops_time_expenses"
+        name="Time &amp; Expenses"
+        parent="menu_projectops_root"
+        sequence="30"
+    />
+
+    <menuitem
+        id="menu_projectops_worklogs"
+        name="Worklogs"
+        parent="menu_projectops_time_expenses"
+        sequence="10"
+    />
+
+    <menuitem
+        id="menu_projectops_expenses"
+        name="Expenses"
+        parent="menu_projectops_time_expenses"
+        sequence="20"
+    />
+
+    <menuitem
+        id="menu_projectops_approvals"
+        name="Approvals"
+        parent="menu_projectops_time_expenses"
+        sequence="30"
+    />
+
+    <!-- 4. Financial Management -->
+    <menuitem
+        id="menu_projectops_financial_management"
+        name="Financial Management"
+        parent="menu_projectops_root"
+        sequence="40"
+    />
+
+    <menuitem
+        id="menu_projectops_billing"
+        name="Billing"
+        parent="menu_projectops_financial_management"
+        sequence="10"
+    />
+
+    <menuitem
+        id="menu_projectops_payments"
+        name="Payments"
+        parent="menu_projectops_financial_management"
+        sequence="20"
+    />
+
+    <menuitem
+        id="menu_projectops_financial_summary"
+        name="Financial Summary"
+        parent="menu_projectops_financial_management"
+        sequence="30"
+    />
+
+    <!-- 5. Reporting -->
+    <menuitem
+        id="menu_projectops_reporting"
+        name="Reporting"
+        parent="menu_projectops_root"
+        sequence="50"
+    />
+
+    <menuitem
+        id="menu_projectops_dashboard"
+        name="Dashboard"
+        parent="menu_projectops_reporting"
+        sequence="10"
+    />
+
+    <menuitem
+        id="menu_projectops_project_reports"
+        name="Project Reports"
+        parent="menu_projectops_reporting"
+        sequence="20"
+    />
 </odoo>
