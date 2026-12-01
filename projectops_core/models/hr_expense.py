@@ -81,6 +81,16 @@ class HrExpense(models.Model):
         readonly=True,
         help='Chronological record of approval and rejection decisions for this expense.',
     )
+    recorded_cost = fields.Monetary(
+        string='Recorded Expense Cost',
+        currency_field='currency_id',
+        compute='_compute_recorded_cost',
+        store=True,
+        compute_sudo=True,
+        readonly=True,
+        groups='projectops_core.group_projectops_project_manager,projectops_core.group_projectops_finance',
+        help='Approved expense cost in expense currency. Zero until approved.',
+    )
 
     @api.depends('employee_id.user_id')
     def _compute_submitter_user_id(self):
@@ -276,3 +286,31 @@ class HrExpense(models.Model):
                 'status': 'draft',
                 'approval_state': False,
             })
+
+    def _get_effective_amount_and_currency(self):
+        """Return (amount, currency) for the expense, preferring transaction currency if set."""
+        self.ensure_one()
+        if self.total_amount_currency:
+            return self.total_amount_currency, (self.currency_id or self.company_id.currency_id)
+        return (self.total_amount or 0.0), (self.company_id.currency_id or self.currency_id)
+
+    @api.depends('project_id', 'status', 'total_amount', 'total_amount_currency', 'currency_id', 'company_id')
+    def _compute_recorded_cost(self):
+        for expense in self:
+            if expense.project_id and expense.status == 'approved':
+                amount, currency = expense._get_effective_amount_and_currency()
+                expense.recorded_cost = currency.round(amount) if currency else amount
+            else:
+                expense.recorded_cost = 0.0
+
+    def _get_recorded_cost_in_currency(self, target_currency):
+        """Return approved expense cost converted to target_currency (0.0 if not approved)."""
+        self.ensure_one()
+        if not self.project_id or self.status != 'approved':
+            return 0.0
+        amount, source_currency = self._get_effective_amount_and_currency()
+        if source_currency and target_currency and source_currency != target_currency:
+            company = self.company_id or self.project_id.company_id or self.env.company
+            expense_date = self.date or fields.Date.context_today(self)
+            return source_currency._convert(amount, target_currency, company, expense_date)
+        return target_currency.round(amount) if target_currency else amount

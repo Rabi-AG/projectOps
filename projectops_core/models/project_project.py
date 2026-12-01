@@ -146,6 +146,76 @@ class ProjectProject(models.Model):
         string='Expense Count',
         compute='_compute_expense_count',
     )
+    approved_hours = fields.Float(
+        string='Approved Hours',
+        compute='_compute_project_costs',
+        store=True,
+        compute_sudo=True,
+        digits=(16, 2),
+        help='Total hours from approved worklogs on this project.',
+    )
+    recorded_labour_cost = fields.Monetary(
+        string='Recorded Labour Cost',
+        currency_field='currency_id',
+        compute='_compute_project_costs',
+        store=True,
+        compute_sudo=True,
+        groups='projectops_core.group_projectops_project_manager,projectops_core.group_projectops_finance',
+        help='Total labour cost calculated strictly from approved worklogs.',
+    )
+    recorded_expense_cost = fields.Monetary(
+        string='Recorded Expense Cost',
+        currency_field='currency_id',
+        compute='_compute_project_costs',
+        store=True,
+        compute_sudo=True,
+        groups='projectops_core.group_projectops_project_manager,projectops_core.group_projectops_finance',
+        help='Total expense cost calculated strictly from approved expenses.',
+    )
+    recorded_project_cost = fields.Monetary(
+        string='Recorded Project Cost',
+        currency_field='currency_id',
+        compute='_compute_project_costs',
+        store=True,
+        compute_sudo=True,
+        groups='projectops_core.group_projectops_project_manager,projectops_core.group_projectops_finance',
+        help='Total recorded project cost (recorded labour cost + recorded expense cost).',
+    )
+    remaining_budget = fields.Monetary(
+        string='Remaining Cost Budget',
+        currency_field='currency_id',
+        compute='_compute_budget_metrics',
+        store=True,
+        compute_sudo=True,
+        groups='projectops_core.group_projectops_project_manager,projectops_core.group_projectops_finance',
+        help='Remaining cost budget (cost budget - recorded project cost).',
+    )
+    budget_utilization = fields.Float(
+        string='Budget Utilization (%)',
+        compute='_compute_budget_metrics',
+        store=True,
+        compute_sudo=True,
+        digits=(16, 2),
+        groups='projectops_core.group_projectops_project_manager,projectops_core.group_projectops_finance',
+        help='Percentage of cost budget utilized: (recorded project cost / cost budget) * 100.',
+    )
+    is_over_budget = fields.Boolean(
+        string='Over Budget',
+        compute='_compute_budget_metrics',
+        store=True,
+        compute_sudo=True,
+        groups='projectops_core.group_projectops_project_manager,projectops_core.group_projectops_finance',
+        help='True when cost budget is positive and recorded project cost exceeds cost budget.',
+    )
+    estimated_contribution = fields.Monetary(
+        string='Estimated Project Contribution',
+        currency_field='currency_id',
+        compute='_compute_budget_metrics',
+        store=True,
+        compute_sudo=True,
+        groups='projectops_core.group_projectops_project_manager,projectops_core.group_projectops_finance',
+        help='Estimated project contribution (contract value - recorded project cost).',
+    )
 
     privacy_visibility = fields.Selection(
         default='followers',
@@ -219,6 +289,69 @@ class ProjectProject(models.Model):
     def _compute_expense_count(self):
         for project in self:
             project.expense_count = len(project.expense_ids)
+
+    @api.depends(
+        'currency_id',
+        'company_id',
+        'worklog_ids.status',
+        'worklog_ids.unit_amount',
+        'worklog_ids.hourly_rate_snapshot',
+        'worklog_ids.recorded_cost',
+        'worklog_ids.currency_id',
+        'worklog_ids.date',
+        'expense_ids.status',
+        'expense_ids.total_amount',
+        'expense_ids.total_amount_currency',
+        'expense_ids.recorded_cost',
+        'expense_ids.currency_id',
+        'expense_ids.date',
+    )
+    def _compute_project_costs(self):
+        for project in self:
+            project_sudo = project.sudo()
+            target_currency = project_sudo.currency_id or project_sudo.company_id.currency_id
+            approved_worklogs = project_sudo.worklog_ids.filtered(lambda w: w.status == 'approved')
+            approved_expenses = project_sudo.expense_ids.filtered(lambda e: e.status == 'approved')
+
+            approved_hours = sum(approved_worklogs.mapped('unit_amount'))
+            labour_cost = sum(w._get_recorded_cost_in_currency(target_currency) for w in approved_worklogs)
+            expense_cost = sum(e._get_recorded_cost_in_currency(target_currency) for e in approved_expenses)
+
+            if target_currency:
+                labour_cost = target_currency.round(labour_cost)
+                expense_cost = target_currency.round(expense_cost)
+                total_cost = target_currency.round(labour_cost + expense_cost)
+            else:
+                total_cost = labour_cost + expense_cost
+
+            project.approved_hours = round(approved_hours, 2)
+            project.recorded_labour_cost = labour_cost
+            project.recorded_expense_cost = expense_cost
+            project.recorded_project_cost = total_cost
+
+    @api.depends('cost_budget', 'contract_value', 'recorded_project_cost', 'currency_id', 'company_id')
+    def _compute_budget_metrics(self):
+        for project in self:
+            project_sudo = project.sudo()
+            currency = project_sudo.currency_id or project_sudo.company_id.currency_id
+            cost = project_sudo.recorded_project_cost or 0.0
+            budget = project_sudo.cost_budget or 0.0
+            contract = project_sudo.contract_value or 0.0
+
+            remaining = budget - cost
+            contribution = contract - cost
+            if currency:
+                remaining = currency.round(remaining)
+                contribution = currency.round(contribution)
+
+            project.remaining_budget = remaining
+            project.estimated_contribution = contribution
+            if budget > 0.0:
+                project.budget_utilization = round((cost / budget) * 100.0, 2)
+                project.is_over_budget = cost > budget
+            else:
+                project.budget_utilization = 0.0
+                project.is_over_budget = False
 
     @api.depends('task_ids.status', 'task_ids.active')
     def _compute_project_progress(self):

@@ -257,6 +257,14 @@ The proposed field types translate the ERD attributes into Odoo ORM types; they 
 | `cost_budget` | Monetary | Yes | Project cost budget |
 | `currency_id` | Many2one | Yes | Currency reference |
 | `state` | Selection | Yes | Project lifecycle status |
+| `approved_hours` | Float | No (Computed) | Total hours from approved worklogs |
+| `recorded_labour_cost` | Monetary | No (Computed) | Approved labour cost in `currency_id` (restricted to PM/Finance/Ops Manager) |
+| `recorded_expense_cost` | Monetary | No (Computed) | Approved expense cost in `currency_id` (restricted to PM/Finance/Ops Manager) |
+| `recorded_project_cost` | Monetary | No (Computed) | `recorded_labour_cost + recorded_expense_cost` (restricted to PM/Finance/Ops Manager) |
+| `remaining_budget` | Monetary | No (Computed) | `cost_budget - recorded_project_cost` (restricted to PM/Finance/Ops Manager) |
+| `budget_utilization` | Float | No (Computed) | `(recorded_project_cost / cost_budget) * 100`, or `0.0` if `cost_budget <= 0` (restricted to PM/Finance/Ops Manager) |
+| `is_over_budget` | Boolean | No (Computed) | `True` when `cost_budget > 0` and `recorded_project_cost > cost_budget` (restricted to PM/Finance/Ops Manager) |
+| `estimated_contribution` | Monetary | No (Computed) | `contract_value - recorded_project_cost` (restricted to PM/Finance/Ops Manager) |
 
 Constraints:
 - `project_code` must be unique.
@@ -337,6 +345,7 @@ Validation: Progress must remain between 0 and 100. Calling `action_mark_done()`
 | `name` | Char | Yes | Work performed description; cannot be empty (native `analytic`) |
 | `currency_id` | Many2one | Yes | Currency reference (native `analytic`) |
 | `hourly_rate_snapshot` | Monetary | Yes | Immutable historical hourly cost rate captured at creation/submission (restricted to PM/Finance/Ops Manager) |
+| `recorded_cost` | Monetary | No (Computed) | Approved worklog cost (`unit_amount * hourly_rate_snapshot`, `0.0` if not `approved`; restricted to PM/Finance/Ops Manager) |
 | `status` | Selection | Yes | Submission status (`draft`, `submitted`, `approved`, `rejected`) |
 
 `project.project` and `project.task` expose `worklog_ids` (`One2many('account.analytic.line', ...)`) and `worklog_count`. A later change to `hr.employee.hourly_cost` or `res.users.hourly_cost_rate` does not alter `hourly_rate_snapshot` on existing worklogs.
@@ -357,6 +366,7 @@ Validation: Progress must remain between 0 and 100. Calling `action_mark_done()`
 | `name` | Char | Yes | Expense description/summary; cannot be empty (native `hr_expense`) |
 | `description` | Text | No | Additional internal notes (native `hr_expense`) |
 | `receipt_file` / `receipt_filename` | Binary / Char | Conditional | Optional direct receipt upload alongside native `attachment_ids` / `message_main_attachment_id`; at least one receipt attachment is required on `action_submit()` |
+| `recorded_cost` | Monetary | No (Computed) | Approved expense cost in expense currency (`0.0` if not `approved`; restricted to PM/Finance/Ops Manager) |
 | `status` | Selection | Yes | ProjectOps submission status (`draft`, `submitted`, `approved`, `rejected`), synced with `hr.expense.approval_state` |
 
 `project.project` exposes `expense_ids` (`One2many('hr.expense', 'project_id')`) and `expense_count`.
@@ -506,16 +516,14 @@ The following method names are proposed contracts for communication between comp
 - Record the approver, decision, timestamp and comment.
 - Update the submission status.
 
-**Calculation component**
-- Read approved worklogs and expenses only when calculating recorded project cost.
-- Use the agreed hourly rate snapshot.
-- Follow the calculation rules agreed in Activity 5.
+**Calculation component (Step 5 implemented)**
+- Read approved worklogs and expenses only (`status == 'approved'`) when calculating `recorded_labour_cost`, `recorded_expense_cost`, and `recorded_project_cost`.
+- Use the agreed `hourly_rate_snapshot` on `account.analytic.line` and `_get_recorded_cost_in_currency(target_currency)` on both worklogs and expenses.
+- Compute `remaining_budget`, `budget_utilization`, `is_over_budget`, and `estimated_contribution` on `project.project` using `BR-24` and `BR-26`.
 
 **Dashboard and reporting component**
 - Read the agreed project, task, cost, billing and payment fields.
 - Use the agreed calculation methods or computed fields rather than implementing separate conflicting formulas.
-
-Method names for calculation fields and methods must be finalized with the Activity 5 owner.
 
 ## 7. Technical Design Decisions to Confirm
 

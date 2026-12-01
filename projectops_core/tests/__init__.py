@@ -13,3 +13,4 @@ from . import test_worklog_model
 from . import test_expense_model
 from . import test_step3_security
 from . import test_approval_workflow
+from . import test_project_cost_tracking

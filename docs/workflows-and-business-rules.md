@@ -181,6 +181,9 @@ The team must agree on health thresholds, final project-completion conditions, a
 | BR-21 | Operations Managers can approve or reject submitted worklogs and expenses across all projects; Project Managers can approve or reject only on projects they own (`owner_user_id`) or actively manage (`projectops.assignment` with `project_role = 'manager'`). Finance Officers remain read-only on worklogs, expenses, and approval logs. |
 | BR-22 | Every approval or rejection decision creates an immutable `projectops.approval.log` record linked to exactly one worklog or one expense, recording `approver_user_id`, `decision`, `decided_at`, and optional `comment` (rejection reason is not mandatory). |
 | BR-23 | Rejected worklogs and expenses (`status = 'rejected'`) may be reset to `draft` (`action_reset_to_draft()`) only by the original submitter or an authorized Project/Operations Manager for editing and resubmission; `approved` records remain permanently locked. |
+| BR-24 | When `cost_budget <= 0`, `budget_utilization` evaluates to `0.0` (no division-by-zero) and `is_over_budget` evaluates to `False`; `remaining_budget` still reflects `cost_budget - recorded_project_cost` (negative for unbudgeted spend). |
+| BR-25 | Approved worklogs and expenses are permanently immutable (`BR-23`); post-approval corrections are never made by editing or unapproving historical records, and any future adjustment/reversal must be modeled as an explicit compensating entry. |
+| BR-26 | Project cost metrics are aggregated in `project.currency_id`, rounded via `currency.round()`, with foreign-currency worklogs/expenses converted via `res.currency._convert()` on the record `date` (or today if unset); `budget_utilization` is rounded to 2 decimal places. |
 
 ## 11. Validation and Security Rules
 
@@ -263,7 +266,7 @@ $$\text{Project Delivery Progress (\%)} = \frac{\text{Completed Tasks}}{\text{To
 
 **Example:** If 8 out of 10 tasks are completed, $\frac{8}{10} \times 100 = 80\%$. This formula assumes that every task has equal weight (evaluated across active, non-cancelled tasks). If the team later agrees that tasks should have different weights, the formula would need to be revised.
 
-The team must still agree on zero or missing budgets, rounding, currency precision, rate changes, adjusted transactions, and payment reversals before implementing the affected financial calculations.
+Financial cost calculations (Step 5) use `project.currency_id`, `currency.round()`, `res.currency._convert()` on the record `date`, 2-decimal rounding for `budget_utilization`, and `0.0` / `False` fallback when `cost_budget <= 0` (`BR-24`, `BR-26`). Billing/payment reversal rules remain to be finalized in Step 6.
 
 ## 13. Decisions Requiring Team Agreement
 
@@ -275,12 +278,12 @@ The source documents leave the following decisions unresolved:
 | Project lifecycle | Who activates projects? Can projects be cancelled, archived, or reopened? |
 | Worklog approvals | **Resolved (Step 4):** Operations Managers approve/reject across all projects; Project Managers approve/reject only on projects they own or actively manage; Finance Officers are read-only; self-approval is blocked; rejection comments are optional; rejected worklogs may be reset to `draft` by the submitter or an authorized manager. |
 | Expense approvals | **Resolved (Step 3–4):** Same approval authority, self-approval prevention, optional rejection comment, and `rejected` → `draft` resubmission rules as worklogs; receipts are mandatory on `action_submit()`. |
-| Approved records | How are corrections, cancellations, and reversals handled? |
+| Approved records | **Resolved (Step 4–5):** Approved worklogs and expenses are permanently locked (`BR-23`, `BR-25`); historical records are never mutated or unapproved, and any future adjustments must use explicit compensating entries. |
 | Billing | Which invoice statuses and due-date rules apply? |
 | Payments | How are overpayments, refunds, and payment reversals handled? |
 | Project completion | Who confirms completion, and what conditions must be satisfied? |
 | Project health | What exact conditions trigger Red, Amber, Green, or Grey? |
-| Financial calculations | What currency, precision, rounding, and missing-budget rules apply? |
+| Financial calculations | **Resolved (Step 5):** Cost totals use `project.currency_id` and `currency.round()`, foreign currencies convert via `res.currency._convert()` on record `date`, `budget_utilization` rounds to 2 decimals, and `cost_budget <= 0` yields `0.0` utilization and `is_over_budget = False` (`BR-24`, `BR-26`). |
 
 These decisions must be recorded and agreed before dependent implementation. Suggested workflow diagrams and proposed statuses must not be treated as approved specifications.
 
