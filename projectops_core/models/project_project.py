@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 
 from odoo import api, fields, models
-from odoo.exceptions import UserError, ValidationError
+from odoo.exceptions import AccessError, UserError, ValidationError
 
 
 class ProjectProject(models.Model):
@@ -108,6 +108,28 @@ class ProjectProject(models.Model):
     projectops_milestone_count = fields.Integer(
         string='ProjectOps Milestone Count',
         compute='_compute_projectops_milestone_count',
+    )
+    overdue_milestone_count = fields.Integer(
+        string='Overdue Milestones',
+        compute='_compute_overdue_milestones',
+        help='Number of non-completed, non-cancelled milestones whose due date has passed.',
+    )
+    has_overdue_milestones = fields.Boolean(
+        string='Has Overdue Milestones',
+        compute='_compute_overdue_milestones',
+        help='Indicates whether the project has at least one overdue milestone.',
+    )
+    task_count = fields.Integer(
+        string='Active Task Count',
+        compute='_compute_project_progress',
+        store=True,
+        help='Number of active non-cancelled tasks in this project.',
+    )
+    completed_task_count = fields.Integer(
+        string='Completed Task Count',
+        compute='_compute_project_progress',
+        store=True,
+        help='Number of active completed tasks in this project.',
     )
     progress = fields.Float(
         string='Progress (%)',
@@ -267,6 +289,25 @@ class ProjectProject(models.Model):
         search='_search_has_overdue_billing',
         groups='projectops_core.group_projectops_project_manager,projectops_core.group_projectops_finance',
         help='True when the project has at least one overdue invoice.',
+    )
+    project_health = fields.Selection(
+        selection=[
+            ('green', 'Green'),
+            ('amber', 'Amber'),
+            ('red', 'Red'),
+            ('grey', 'Grey'),
+        ],
+        string='Project Health',
+        compute='_compute_project_health',
+        compute_sudo=True,
+        search='_search_project_health',
+        help='Advisory project health indicator (Green, Amber, Red, or Grey).',
+    )
+    health_reason = fields.Text(
+        string='Health Reason',
+        compute='_compute_project_health',
+        compute_sudo=True,
+        help='Transparent explanation of the rule(s) triggering the current project health indicator.',
     )
 
     privacy_visibility = fields.Selection(
@@ -473,11 +514,116 @@ class ProjectProject(models.Model):
     def _compute_project_progress(self):
         for project in self:
             active_tasks = project.task_ids.filtered(lambda t: t.active and t.status != 'cancelled')
-            if not active_tasks:
+            total_count = len(active_tasks)
+            project.task_count = total_count
+            if not total_count:
+                project.completed_task_count = 0
                 project.progress = 0.0
             else:
                 completed_count = len(active_tasks.filtered(lambda t: t.status == 'done'))
-                project.progress = round((completed_count / len(active_tasks)) * 100.0, 2)
+                project.completed_task_count = completed_count
+                project.progress = round((completed_count / total_count) * 100.0, 2)
+
+    @api.depends('projectops_milestone_ids.due_date', 'projectops_milestone_ids.status')
+    def _compute_overdue_milestones(self):
+        today = fields.Date.context_today(self)
+        for project in self:
+            overdue = project.projectops_milestone_ids.filtered(
+                lambda m: m.due_date and m.due_date < today and m.status not in ('completed', 'cancelled')
+            )
+            project.overdue_milestone_count = len(overdue)
+            project.has_overdue_milestones = bool(overdue)
+
+    def _is_commercial_user(self):
+        """Return True if current user may view restricted commercial/financial data (BR-12)."""
+        return (
+            self.env.user.has_group('projectops_core.group_projectops_project_manager')
+            or self.env.user.has_group('projectops_core.group_projectops_finance')
+        )
+
+    def _evaluate_project_health(self):
+        """Evaluate advisory Red/Amber/Green/Grey health and separate delivery vs commercial triggers."""
+        self.ensure_one()
+        project_sudo = self.sudo()
+        if project_sudo.state == 'draft':
+            return 'grey', ['Project is in Draft status (not yet active).'], []
+        if project_sudo.state == 'completed':
+            return 'grey', ['Project is Completed.'], []
+
+        red_delivery = []
+        red_commercial = []
+        amber_delivery = []
+        amber_commercial = []
+
+        if project_sudo.is_over_budget:
+            red_commercial.append(f"Over cost budget ({project_sudo.budget_utilization:.2f}% utilized).")
+        if project_sudo.overdue_task_count >= 3:
+            red_delivery.append(f"{project_sudo.overdue_task_count} overdue tasks (threshold: >= 3).")
+        if project_sudo.overdue_milestone_count > 0:
+            red_delivery.append(f"{project_sudo.overdue_milestone_count} overdue milestone(s).")
+        if project_sudo.has_overdue_billing:
+            red_commercial.append(f"{project_sudo.overdue_invoice_count} overdue invoice(s).")
+
+        if red_delivery or red_commercial:
+            return 'red', red_delivery, red_commercial
+
+        if project_sudo.cost_budget > 0.0 and project_sudo.budget_utilization >= 80.0:
+            amber_commercial.append(
+                f"Budget utilization at {project_sudo.budget_utilization:.2f}% (warning threshold: >= 80%)."
+            )
+        if 0 < project_sudo.overdue_task_count < 3:
+            amber_delivery.append(f"{project_sudo.overdue_task_count} overdue task(s).")
+        if project_sudo.cost_budget <= 0.0:
+            amber_commercial.append("Cost budget is not configured (<= 0).")
+
+        if amber_delivery or amber_commercial:
+            return 'amber', amber_delivery, amber_commercial
+
+        return 'green', ['All delivery, budget, and billing indicators are within normal thresholds.'], []
+
+    @api.depends(
+        'state',
+        'cost_budget',
+        'recorded_project_cost',
+        'budget_utilization',
+        'is_over_budget',
+        'task_ids.deadline',
+        'task_ids.date_deadline',
+        'task_ids.status',
+        'task_ids.is_closed',
+        'task_ids.active',
+        'projectops_milestone_ids.due_date',
+        'projectops_milestone_ids.status',
+        'invoice_ids.due_date',
+        'invoice_ids.outstanding_balance',
+        'invoice_ids.status',
+    )
+    def _compute_project_health(self):
+        is_commercial = self._is_commercial_user()
+        for project in self:
+            health, delivery_reasons, commercial_reasons = project._evaluate_project_health()
+            project.project_health = health
+            if is_commercial:
+                reasons = delivery_reasons + commercial_reasons
+            else:
+                reasons = list(delivery_reasons)
+                if not reasons and commercial_reasons:
+                    reasons = ['Project requires management attention (commercial details restricted).']
+            project.health_reason = ' '.join(reasons)
+
+    def _search_project_health(self, operator, value):
+        supported = ('=', '!=', 'in', 'not in')
+        if operator not in supported:
+            raise UserError("Unsupported search operator for project_health.")
+        target_values = set(value) if hasattr(value, '__iter__') and not isinstance(value, str) else {value}
+        all_projects = self.sudo().search([])
+        matched_ids = []
+        for project in all_projects:
+            health, _, _ = project._evaluate_project_health()
+            is_match = health in target_values
+            if (operator in ('=', 'in') and is_match) or (operator in ('!=', 'not in') and not is_match):
+                matched_ids.append(project.id)
+        return [('id', 'in', matched_ids)]
 
     @api.depends('task_ids.deadline', 'task_ids.date_deadline', 'task_ids.status', 'task_ids.is_closed', 'task_ids.active')
     def _compute_overdue_tasks(self):
@@ -636,9 +782,44 @@ class ProjectProject(models.Model):
             project.state = 'in_progress'
 
     def action_complete(self):
+        is_ops = self.env.user.has_group('projectops_core.group_projectops_manager')
+        is_pm = self.env.user.has_group('projectops_core.group_projectops_project_manager')
+        if not self.env.su and not is_pm:
+            raise AccessError("Only an authorized Project Manager or Operations Manager can complete a project.")
+
         for project in self:
+            if not self.env.su and not is_ops:
+                is_owner = project.owner_user_id == self.env.user
+                is_assigned_mgr = bool(project.assignment_ids.filtered(
+                    lambda a: a.active and a.user_id == self.env.user and a.project_role == 'manager'
+                ))
+                if not (is_owner or is_assigned_mgr):
+                    raise AccessError(
+                        "Project Managers can only complete projects they own or actively manage."
+                    )
             if project.state != 'in_progress':
                 raise UserError("Only in-progress projects can be marked as completed.")
+
+            open_tasks = project.task_ids.filtered(
+                lambda t: t.active and t.status not in ('done', 'cancelled')
+            )
+            if open_tasks:
+                raise UserError(
+                    f"Cannot complete project while {len(open_tasks)} active task(s) are still open."
+                )
+
+            pending_worklogs = project.sudo().worklog_ids.filtered(lambda w: w.status == 'submitted')
+            if pending_worklogs:
+                raise UserError(
+                    f"Cannot complete project while {len(pending_worklogs)} submitted worklog(s) await approval."
+                )
+
+            pending_expenses = project.sudo().expense_ids.filtered(lambda e: e.status == 'submitted')
+            if pending_expenses:
+                raise UserError(
+                    f"Cannot complete project while {len(pending_expenses)} submitted expense(s) await approval."
+                )
+
             project.state = 'completed'
 
     def action_reset_draft(self):
@@ -646,3 +827,132 @@ class ProjectProject(models.Model):
             if project.state == 'completed' and not self.env.user.has_group('projectops_core.group_projectops_manager'):
                 raise UserError("Only an Operations Manager can reopen a completed project.")
             project.state = 'draft'
+
+    def get_project_dashboard_data(self):
+        """Return project-level dashboard metrics, enforcing BR-12 commercial visibility."""
+        self.ensure_one()
+        self.check_access('read')
+        is_commercial = self._is_commercial_user()
+        data = {
+            'project_id': self.id,
+            'project_code': self.project_code,
+            'name': self.name,
+            'customer_id': self.customer_id.id,
+            'customer_name': self.customer_id.name,
+            'owner_user_id': self.owner_user_id.id,
+            'owner_name': self.owner_user_id.name,
+            'state': self.state,
+            'start_date': self.start_date,
+            'end_date': self.end_date,
+            'progress': self.progress,
+            'task_count': self.task_count,
+            'completed_task_count': self.completed_task_count,
+            'overdue_task_count': self.overdue_task_count,
+            'has_overdue_tasks': self.has_overdue_tasks,
+            'milestone_count': self.projectops_milestone_count,
+            'overdue_milestone_count': self.overdue_milestone_count,
+            'has_overdue_milestones': self.has_overdue_milestones,
+            'approved_hours': self.approved_hours,
+            'project_health': self.project_health,
+            'health_reason': self.health_reason,
+        }
+        if is_commercial:
+            data.update({
+                'currency_id': self.currency_id.id,
+                'currency_name': self.currency_id.name,
+                'contract_value': self.contract_value,
+                'cost_budget': self.cost_budget,
+                'recorded_labour_cost': self.recorded_labour_cost,
+                'recorded_expense_cost': self.recorded_expense_cost,
+                'recorded_project_cost': self.recorded_project_cost,
+                'remaining_budget': self.remaining_budget,
+                'budget_utilization': self.budget_utilization,
+                'is_over_budget': self.is_over_budget,
+                'estimated_contribution': self.estimated_contribution,
+                'total_billed_amount': self.total_billed_amount,
+                'total_paid_amount': self.total_paid_amount,
+                'outstanding_billing_balance': self.outstanding_billing_balance,
+                'overdue_invoice_count': self.overdue_invoice_count,
+                'has_overdue_billing': self.has_overdue_billing,
+            })
+        return data
+
+    @api.model
+    def get_portfolio_dashboard_data(self, domain=None):
+        """Return portfolio-level dashboard metrics across projects visible to the current user."""
+        projects = self.search(domain or [])
+        is_commercial = self._is_commercial_user()
+        by_state = {'draft': 0, 'in_progress': 0, 'completed': 0}
+        by_health = {'green': 0, 'amber': 0, 'red': 0, 'grey': 0}
+
+        for project in projects:
+            if project.state in by_state:
+                by_state[project.state] += 1
+            if project.project_health in by_health:
+                by_health[project.project_health] += 1
+
+        total_projects = len(projects)
+        result = {
+            'total_projects': total_projects,
+            'by_state': by_state,
+            'by_health': by_health,
+            'overdue_task_projects_count': len(projects.filtered('has_overdue_tasks')),
+            'overdue_milestone_projects_count': len(projects.filtered('has_overdue_milestones')),
+            'total_approved_hours': round(sum(projects.mapped('approved_hours')), 2),
+            'average_progress': round(sum(projects.mapped('progress')) / total_projects, 2) if total_projects else 0.0,
+            'projects': [p.get_project_dashboard_data() for p in projects],
+        }
+
+        if is_commercial:
+            company = self.env.company
+            target_currency = company.currency_id
+            today = fields.Date.context_today(self)
+
+            def _to_company_currency(project, amount):
+                proj_currency = project.currency_id or target_currency
+                if target_currency and proj_currency and proj_currency != target_currency:
+                    return proj_currency._convert(amount, target_currency, company, today)
+                return amount
+
+            total_contract = sum(_to_company_currency(p, p.contract_value) for p in projects)
+            total_budget = sum(_to_company_currency(p, p.cost_budget) for p in projects)
+            total_labour = sum(_to_company_currency(p, p.recorded_labour_cost) for p in projects)
+            total_expense = sum(_to_company_currency(p, p.recorded_expense_cost) for p in projects)
+            total_cost = sum(_to_company_currency(p, p.recorded_project_cost) for p in projects)
+            total_remaining = sum(_to_company_currency(p, p.remaining_budget) for p in projects)
+            total_contribution = sum(_to_company_currency(p, p.estimated_contribution) for p in projects)
+            total_billed = sum(_to_company_currency(p, p.total_billed_amount) for p in projects)
+            total_paid = sum(_to_company_currency(p, p.total_paid_amount) for p in projects)
+            total_outstanding = sum(_to_company_currency(p, p.outstanding_billing_balance) for p in projects)
+
+            if target_currency:
+                total_contract = target_currency.round(total_contract)
+                total_budget = target_currency.round(total_budget)
+                total_labour = target_currency.round(total_labour)
+                total_expense = target_currency.round(total_expense)
+                total_cost = target_currency.round(total_cost)
+                total_remaining = target_currency.round(total_remaining)
+                total_contribution = target_currency.round(total_contribution)
+                total_billed = target_currency.round(total_billed)
+                total_paid = target_currency.round(total_paid)
+                total_outstanding = target_currency.round(total_outstanding)
+
+            result.update({
+                'currency_id': target_currency.id if target_currency else False,
+                'currency_name': target_currency.name if target_currency else '',
+                'total_contract_value': total_contract,
+                'total_cost_budget': total_budget,
+                'total_recorded_labour_cost': total_labour,
+                'total_recorded_expense_cost': total_expense,
+                'total_recorded_project_cost': total_cost,
+                'total_remaining_budget': total_remaining,
+                'portfolio_budget_utilization': round((total_cost / total_budget) * 100.0, 2) if total_budget > 0.0 else 0.0,
+                'total_estimated_contribution': total_contribution,
+                'total_billed_amount': total_billed,
+                'total_paid_amount': total_paid,
+                'total_outstanding_balance': total_outstanding,
+                'over_budget_projects_count': len(projects.filtered('is_over_budget')),
+                'overdue_billing_projects_count': len(projects.filtered('has_overdue_billing')),
+            })
+
+        return result
