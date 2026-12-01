@@ -17,3 +17,4 @@ from . import test_project_cost_tracking
 from . import test_invoice_model
 from . import test_payment_and_balance
 from . import test_step6_security
+from . import test_step7_reporting_and_health

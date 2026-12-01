@@ -1,7 +1,7 @@
 # Implementation Status
 
-**Audit baseline:** repository inspection updated after Phase 5 Step 1, Step 2, Step 3, Step 4, Step 5, and Step 6 backend implementation.  
-**Overall maturity:** Phase 5 backend foundation, delivery models, worklog/expense submission models, approval workflows/history, project cost tracking & budget utilization, and billing & payment tracking are implemented (customer, project, assignments, milestones, tasks, progress, overdue detection, hourly rates, worklogs, expenses, approvals, approval logs, cost calculations, budget utilization, invoices, payments, outstanding balances, overdue billing, security, and tests); backend project health/portfolio metrics and reporting data (Step 7) remain planned.
+**Audit baseline:** repository inspection updated after Phase 5 Steps 1–7 backend implementation.  
+**Overall maturity:** All Phase 5 backend capabilities (Steps 1–7) are implemented: customer & project management, assignments, milestones, tasks, progress & overdue detection, hourly rates, worklogs & expenses with receipts, approval workflows & logs, project cost & budget utilization tracking, billing & payment tracking, project health indicators, project/portfolio dashboard data APIs, QWeb PDF project summary report, project completion guards, security, and automated tests. Frontend UI views, dashboards, and navigation remain deferred per project scope direction.
 
 This document separates repository evidence from planned requirements. A feature should only be marked implemented after its code, access controls, and relevant tests have been reviewed.
 
@@ -22,8 +22,10 @@ This document separates repository evidence from planned requirements. A feature
 | Approval workflows & history | Implemented (backend, Step 4) | `projectops_core/models/projectops_approval_log.py` (`projectops.approval.log`), `account_analytic_line.py`, `hr_expense.py` |
 | Project cost & budget tracking | Implemented (backend, Step 5) | `project_project.py` (`approved_hours`, `recorded_labour_cost`, `recorded_expense_cost`, `recorded_project_cost`, `remaining_budget`, `budget_utilization`, `is_over_budget`, `estimated_contribution`), `account_analytic_line.py`, `hr_expense.py` (`recorded_cost`) |
 | Billing & payment tracking | Implemented (backend, Step 6) | `projectops_core/models/projectops_invoice.py` (`projectops.invoice`), `projectops_core/models/projectops_payment.py` (`projectops.payment`), `project_project.py` (`invoice_ids`, `total_billed_amount`, `total_paid_amount`, `outstanding_billing_balance`, `overdue_invoice_count`, `has_overdue_billing`) |
-| Security & access rules | Implemented (Step 1–6) | `projectops_core/security/projectops_security.xml`, `ir.model.access.csv`, field-level `groups=` restrictions |
-| Automated tests | Implemented (Step 1–6) | `projectops_core/tests/` (69 test methods / 103 tests passing in `projectops_dev`) |
+| Security & access rules | Implemented (Step 1–7) | `projectops_core/security/projectops_security.xml`, `ir.model.access.csv`, field-level `groups=` restrictions, `BR-12` report/dashboard/health privacy |
+| Project health & dashboard APIs | Implemented (backend, Step 7) | `project_project.py` (`project_health`, `health_reason`, `overdue_milestone_count`, `get_project_dashboard_data`, `get_portfolio_dashboard_data`) |
+| Printable project summary report | Implemented (backend/QWeb, Step 7) | `projectops_core/report/project_summary_report.py`, `projectops_core/report/project_summary_report.xml` |
+| Automated tests | Implemented (Step 1–7) | `projectops_core/tests/` (76 test methods / 112 tests in `projectops_dev`) |
 
 ## Feature status
 
@@ -41,15 +43,15 @@ This document separates repository evidence from planned requirements. A feature
 | Budget utilization | Backend implemented (Step 5) | Custom ProjectOps budget utilization & over-budget UI views |
 | Billing records | Implemented (backend, Step 6) | — |
 | Payment tracking | Implemented (backend, Step 6) | — |
-| Dashboards (backend metrics) | Planned | Portfolio/project dashboard aggregation methods |
-| Project health | Planned | No health field, thresholds, or display |
-| PDF reports | Planned | No QWeb report template or report action |
-| Security and permissions | Implemented (Step 1–6) | Rules for Step 7 reporting if needed |
-| Automated tests | Implemented (Step 1–6) | Tests for project health and reporting |
+| Dashboards (backend metrics) | Implemented (backend, Step 7) | Frontend dashboard UI views/menus (deferred) |
+| Project health | Implemented (backend, Step 7) | Frontend health badge/UI display (deferred) |
+| PDF reports | Implemented (Step 7) | — |
+| Security and permissions | Implemented (Step 1–7) | — |
+| Automated tests | Implemented (Step 1–7) | — |
 
 ## Repository components not found during the audit
 
-The `data/`, `report/`, `wizard/`, `controllers/`, `static/`, and `i18n/` directories are not yet present and will be added as their features are implemented.
+The `data/`, `wizard/`, `controllers/`, `static/`, and `i18n/` directories are not yet present and will be added if needed.
 
 The audit also found no repository-defined Docker setup, CI workflow, or Python dependency manifest (local Odoo 19 testing uses `odoo.conf` and `projectops_dev`).
 
@@ -64,6 +66,6 @@ The audit also found no repository-defined Docker setup, CI workflow, or Python 
 
 ## Known open decisions
 
-The project documentation still identifies decisions to finalize for Step 7, including project completion confirmation and project-health thresholds (approval authority, resubmission, zero-budget handling, post-approval immutability, currency/rounding rules, and billing/payment rules were resolved in Steps 3–6).
+All Phase 5 backend decisions (approval authority, resubmission, zero-budget handling, post-approval immutability, currency/rounding rules, billing/payment rules, project completion conditions, and project-health thresholds) have been resolved in Steps 3–7. See [workflows-and-business-rules.md](workflows-and-business-rules.md) §13 for the full decision log.
 
 [Back to documentation index](README.md)
