@@ -373,33 +373,40 @@ Validation: Progress must remain between 0 and 100. Calling `action_mark_done()`
 
 #### 3.3.9 Invoice
 
-**Proposed model:** `projectops.invoice`
+**Model:** `projectops.invoice` (`mail.thread` — Custom Model, Step 6 Implemented)
 
 | Field | Odoo field type | Required | Description |
 |---|---|---|---|
-| `project_id` | Many2one | Yes | Related project |
-| `invoice_number` | Char | Yes | Unique invoice reference |
-| `amount` | Monetary | Yes | Invoice amount |
-| `currency_id` | Many2one | Yes | Currency reference |
+| `project_id` | Many2one | Yes | Related `project.project` |
+| `customer_id` | Many2one | No (Related) | Related `res.partner` from `project_id.customer_id` |
+| `invoice_number` | Char | Yes | Unique invoice reference (`UNIQUE(invoice_number)`) |
+| `amount` | Monetary | Yes | Invoice amount (`> 0`) |
+| `currency_id` | Many2one | Yes | Currency reference (defaults to `project_id.currency_id`) |
 | `issue_date` | Date | Yes | Issue date |
-| `due_date` | Date | Yes | Payment due date |
-| `status` | Selection | Yes | Invoice lifecycle status |
+| `due_date` | Date | Yes | Payment due date (`>= issue_date`) |
+| `status` | Selection | Yes | Lifecycle status (`draft`, `issued`, `partially_paid`, `paid`, `cancelled`) |
+| `paid_amount` | Monetary | No (Computed) | Sum of recorded payments |
+| `outstanding_balance` | Monetary | No (Computed) | `amount - paid_amount` |
+| `is_overdue` | Boolean | No (Computed) | Searchable boolean; `True` when `status` is `issued`/`partially_paid`, `due_date < today`, and `outstanding_balance > 0` |
+| `payment_ids` | One2many | No | Related `projectops.payment` records |
 
-The invoice model is intended for the ProjectOps billing register unless the fit-gap review selects native Odoo invoicing.
+`project.project` exposes `invoice_ids`, `invoice_count`, `total_billed_amount`, `total_paid_amount`, `outstanding_billing_balance`, `overdue_invoice_count`, and `has_overdue_billing` (restricted to Project Manager, Finance Officer, and Operations Manager).
 
 #### 3.3.10 Payment
 
-**Proposed model:** `projectops.payment`
+**Model:** `projectops.payment` (Custom Model, Step 6 Implemented)
 
 | Field | Odoo field type | Required | Description |
 |---|---|---|---|
-| `invoice_id` | Many2one | Yes | Related invoice |
-| `amount` | Monetary | Yes | Payment amount |
-| `currency_id` | Many2one | Yes | Currency reference |
+| `invoice_id` | Many2one | Yes | Related `projectops.invoice` |
+| `project_id` | Many2one | No (Related) | Related `project.project` from `invoice_id.project_id` |
+| `amount` | Monetary | Yes | Payment amount (`> 0`, total payments cannot exceed `invoice_id.amount`) |
+| `currency_id` | Many2one | No (Related) | Currency reference from `invoice_id.currency_id` |
 | `payment_date` | Date | Yes | Payment date |
 | `payment_reference` | Char | No | Payment reference |
+| `recorded_by_user_id` | Many2one | Yes | User who recorded the payment |
 
-The proposal requires support for full and partial payments. Reversal and adjustment behavior must be agreed with Activity 5 before implementation.
+Full and partial payments are supported; overpayments are blocked, and `create`/`write`/`unlink` automatically recalculate parent invoice `status` (`issued` / `partially_paid` / `paid`).
 
 #### 3.3.11 Approval Log
 

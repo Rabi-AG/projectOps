@@ -279,8 +279,8 @@ The source documents leave the following decisions unresolved:
 | Worklog approvals | **Resolved (Step 4):** Operations Managers approve/reject across all projects; Project Managers approve/reject only on projects they own or actively manage; Finance Officers are read-only; self-approval is blocked; rejection comments are optional; rejected worklogs may be reset to `draft` by the submitter or an authorized manager. |
 | Expense approvals | **Resolved (Step 3–4):** Same approval authority, self-approval prevention, optional rejection comment, and `rejected` → `draft` resubmission rules as worklogs; receipts are mandatory on `action_submit()`. |
 | Approved records | **Resolved (Step 4–5):** Approved worklogs and expenses are permanently locked (`BR-23`, `BR-25`); historical records are never mutated or unapproved, and any future adjustments must use explicit compensating entries. |
-| Billing | Which invoice statuses and due-date rules apply? |
-| Payments | How are overpayments, refunds, and payment reversals handled? |
+| Billing | **Resolved (Step 6):** `projectops.invoice` uses `draft`, `issued`, `partially_paid`, `paid`, and `cancelled` statuses with a dynamic computed/searchable `is_overdue` flag (`due_date < today` and `outstanding_balance > 0` for `issued`/`partially_paid` invoices); `due_date >= issue_date` and `amount > 0` are enforced. |
+| Payments | **Resolved (Step 6):** Payments (`projectops.payment`) require `amount > 0` against `issued` or `partially_paid` invoices; overpayments (`total_paid > invoice.amount`) are blocked; Finance Officers and Operations Managers can adjust/remove payments with automatic invoice status recalculation. |
 | Project completion | Who confirms completion, and what conditions must be satisfied? |
 | Project health | What exact conditions trigger Red, Amber, Green, or Grey? |
 | Financial calculations | **Resolved (Step 5):** Cost totals use `project.currency_id` and `currency.round()`, foreign currencies convert via `res.currency._convert()` on record `date`, `budget_utilization` rounds to 2 decimals, and `cost_budget <= 0` yields `0.0` utilization and `is_over_budget = False` (`BR-24`, `BR-26`). |
