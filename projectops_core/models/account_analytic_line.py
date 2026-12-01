@@ -16,6 +16,16 @@ class AccountAnalyticLine(models.Model):
         groups='projectops_core.group_projectops_project_manager,projectops_core.group_projectops_finance',
         help='Historical hourly cost rate captured at creation/submission.',
     )
+    recorded_cost = fields.Monetary(
+        string='Recorded Labour Cost',
+        currency_field='currency_id',
+        compute='_compute_recorded_cost',
+        store=True,
+        compute_sudo=True,
+        readonly=True,
+        groups='projectops_core.group_projectops_project_manager,projectops_core.group_projectops_finance',
+        help='Approved worklog labour cost (approved hours * hourly rate snapshot). Zero until approved.',
+    )
     status = fields.Selection(
         selection=[
             ('draft', 'Draft'),
@@ -229,3 +239,26 @@ class AccountAnalyticLine(models.Model):
             worklog.sudo().with_context(_projectops_workflow_transition=True).write({
                 'status': 'draft',
             })
+
+    @api.depends('project_id', 'unit_amount', 'hourly_rate_snapshot', 'status', 'currency_id', 'company_id')
+    def _compute_recorded_cost(self):
+        for line in self:
+            if line.project_id and line.status == 'approved':
+                raw_cost = (line.unit_amount or 0.0) * (line.hourly_rate_snapshot or 0.0)
+                currency = line.currency_id or line.company_id.currency_id
+                line.recorded_cost = currency.round(raw_cost) if currency else raw_cost
+            else:
+                line.recorded_cost = 0.0
+
+    def _get_recorded_cost_in_currency(self, target_currency):
+        """Return approved worklog cost converted to target_currency (0.0 if not approved)."""
+        self.ensure_one()
+        if not self.project_id or self.status != 'approved':
+            return 0.0
+        cost = self.recorded_cost
+        source_currency = self.currency_id or self.company_id.currency_id
+        if source_currency and target_currency and source_currency != target_currency:
+            company = self.company_id or self.project_id.company_id or self.env.company
+            cost_date = self.date or fields.Date.context_today(self)
+            return source_currency._convert(cost, target_currency, company, cost_date)
+        return target_currency.round(cost) if target_currency else cost

@@ -257,6 +257,14 @@ The proposed field types translate the ERD attributes into Odoo ORM types; they 
 | `cost_budget` | Monetary | Yes | Project cost budget |
 | `currency_id` | Many2one | Yes | Currency reference |
 | `state` | Selection | Yes | Project lifecycle status |
+| `approved_hours` | Float | No (Computed) | Total hours from approved worklogs |
+| `recorded_labour_cost` | Monetary | No (Computed) | Approved labour cost in `currency_id` (restricted to PM/Finance/Ops Manager) |
+| `recorded_expense_cost` | Monetary | No (Computed) | Approved expense cost in `currency_id` (restricted to PM/Finance/Ops Manager) |
+| `recorded_project_cost` | Monetary | No (Computed) | `recorded_labour_cost + recorded_expense_cost` (restricted to PM/Finance/Ops Manager) |
+| `remaining_budget` | Monetary | No (Computed) | `cost_budget - recorded_project_cost` (restricted to PM/Finance/Ops Manager) |
+| `budget_utilization` | Float | No (Computed) | `(recorded_project_cost / cost_budget) * 100`, or `0.0` if `cost_budget <= 0` (restricted to PM/Finance/Ops Manager) |
+| `is_over_budget` | Boolean | No (Computed) | `True` when `cost_budget > 0` and `recorded_project_cost > cost_budget` (restricted to PM/Finance/Ops Manager) |
+| `estimated_contribution` | Monetary | No (Computed) | `contract_value - recorded_project_cost` (restricted to PM/Finance/Ops Manager) |
 
 Constraints:
 - `project_code` must be unique.
@@ -337,6 +345,7 @@ Validation: Progress must remain between 0 and 100. Calling `action_mark_done()`
 | `name` | Char | Yes | Work performed description; cannot be empty (native `analytic`) |
 | `currency_id` | Many2one | Yes | Currency reference (native `analytic`) |
 | `hourly_rate_snapshot` | Monetary | Yes | Immutable historical hourly cost rate captured at creation/submission (restricted to PM/Finance/Ops Manager) |
+| `recorded_cost` | Monetary | No (Computed) | Approved worklog cost (`unit_amount * hourly_rate_snapshot`, `0.0` if not `approved`; restricted to PM/Finance/Ops Manager) |
 | `status` | Selection | Yes | Submission status (`draft`, `submitted`, `approved`, `rejected`) |
 
 `project.project` and `project.task` expose `worklog_ids` (`One2many('account.analytic.line', ...)`) and `worklog_count`. A later change to `hr.employee.hourly_cost` or `res.users.hourly_cost_rate` does not alter `hourly_rate_snapshot` on existing worklogs.
@@ -357,39 +366,47 @@ Validation: Progress must remain between 0 and 100. Calling `action_mark_done()`
 | `name` | Char | Yes | Expense description/summary; cannot be empty (native `hr_expense`) |
 | `description` | Text | No | Additional internal notes (native `hr_expense`) |
 | `receipt_file` / `receipt_filename` | Binary / Char | Conditional | Optional direct receipt upload alongside native `attachment_ids` / `message_main_attachment_id`; at least one receipt attachment is required on `action_submit()` |
+| `recorded_cost` | Monetary | No (Computed) | Approved expense cost in expense currency (`0.0` if not `approved`; restricted to PM/Finance/Ops Manager) |
 | `status` | Selection | Yes | ProjectOps submission status (`draft`, `submitted`, `approved`, `rejected`), synced with `hr.expense.approval_state` |
 
 `project.project` exposes `expense_ids` (`One2many('hr.expense', 'project_id')`) and `expense_count`.
 
 #### 3.3.9 Invoice
 
-**Proposed model:** `projectops.invoice`
+**Model:** `projectops.invoice` (`mail.thread` — Custom Model, Step 6 Implemented)
 
 | Field | Odoo field type | Required | Description |
 |---|---|---|---|
-| `project_id` | Many2one | Yes | Related project |
-| `invoice_number` | Char | Yes | Unique invoice reference |
-| `amount` | Monetary | Yes | Invoice amount |
-| `currency_id` | Many2one | Yes | Currency reference |
+| `project_id` | Many2one | Yes | Related `project.project` |
+| `customer_id` | Many2one | No (Related) | Related `res.partner` from `project_id.customer_id` |
+| `invoice_number` | Char | Yes | Unique invoice reference (`UNIQUE(invoice_number)`) |
+| `amount` | Monetary | Yes | Invoice amount (`> 0`) |
+| `currency_id` | Many2one | Yes | Currency reference (defaults to `project_id.currency_id`) |
 | `issue_date` | Date | Yes | Issue date |
-| `due_date` | Date | Yes | Payment due date |
-| `status` | Selection | Yes | Invoice lifecycle status |
+| `due_date` | Date | Yes | Payment due date (`>= issue_date`) |
+| `status` | Selection | Yes | Lifecycle status (`draft`, `issued`, `partially_paid`, `paid`, `cancelled`) |
+| `paid_amount` | Monetary | No (Computed) | Sum of recorded payments |
+| `outstanding_balance` | Monetary | No (Computed) | `amount - paid_amount` |
+| `is_overdue` | Boolean | No (Computed) | Searchable boolean; `True` when `status` is `issued`/`partially_paid`, `due_date < today`, and `outstanding_balance > 0` |
+| `payment_ids` | One2many | No | Related `projectops.payment` records |
 
-The invoice model is intended for the ProjectOps billing register unless the fit-gap review selects native Odoo invoicing.
+`project.project` exposes `invoice_ids`, `invoice_count`, `total_billed_amount`, `total_paid_amount`, `outstanding_billing_balance`, `overdue_invoice_count`, and `has_overdue_billing` (restricted to Project Manager, Finance Officer, and Operations Manager).
 
 #### 3.3.10 Payment
 
-**Proposed model:** `projectops.payment`
+**Model:** `projectops.payment` (Custom Model, Step 6 Implemented)
 
 | Field | Odoo field type | Required | Description |
 |---|---|---|---|
-| `invoice_id` | Many2one | Yes | Related invoice |
-| `amount` | Monetary | Yes | Payment amount |
-| `currency_id` | Many2one | Yes | Currency reference |
+| `invoice_id` | Many2one | Yes | Related `projectops.invoice` |
+| `project_id` | Many2one | No (Related) | Related `project.project` from `invoice_id.project_id` |
+| `amount` | Monetary | Yes | Payment amount (`> 0`, total payments cannot exceed `invoice_id.amount`) |
+| `currency_id` | Many2one | No (Related) | Currency reference from `invoice_id.currency_id` |
 | `payment_date` | Date | Yes | Payment date |
 | `payment_reference` | Char | No | Payment reference |
+| `recorded_by_user_id` | Many2one | Yes | User who recorded the payment |
 
-The proposal requires support for full and partial payments. Reversal and adjustment behavior must be agreed with Activity 5 before implementation.
+Full and partial payments are supported; overpayments are blocked, and `create`/`write`/`unlink` automatically recalculate parent invoice `status` (`issued` / `partially_paid` / `paid`).
 
 #### 3.3.11 Approval Log
 
@@ -506,16 +523,14 @@ The following method names are proposed contracts for communication between comp
 - Record the approver, decision, timestamp and comment.
 - Update the submission status.
 
-**Calculation component**
-- Read approved worklogs and expenses only when calculating recorded project cost.
-- Use the agreed hourly rate snapshot.
-- Follow the calculation rules agreed in Activity 5.
+**Calculation component (Step 5 implemented)**
+- Read approved worklogs and expenses only (`status == 'approved'`) when calculating `recorded_labour_cost`, `recorded_expense_cost`, and `recorded_project_cost`.
+- Use the agreed `hourly_rate_snapshot` on `account.analytic.line` and `_get_recorded_cost_in_currency(target_currency)` on both worklogs and expenses.
+- Compute `remaining_budget`, `budget_utilization`, `is_over_budget`, and `estimated_contribution` on `project.project` using `BR-24` and `BR-26`.
 
 **Dashboard and reporting component**
 - Read the agreed project, task, cost, billing and payment fields.
 - Use the agreed calculation methods or computed fields rather than implementing separate conflicting formulas.
-
-Method names for calculation fields and methods must be finalized with the Activity 5 owner.
 
 ## 7. Technical Design Decisions to Confirm
 

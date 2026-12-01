@@ -146,6 +146,128 @@ class ProjectProject(models.Model):
         string='Expense Count',
         compute='_compute_expense_count',
     )
+    approved_hours = fields.Float(
+        string='Approved Hours',
+        compute='_compute_project_costs',
+        store=True,
+        compute_sudo=True,
+        digits=(16, 2),
+        help='Total hours from approved worklogs on this project.',
+    )
+    recorded_labour_cost = fields.Monetary(
+        string='Recorded Labour Cost',
+        currency_field='currency_id',
+        compute='_compute_project_costs',
+        store=True,
+        compute_sudo=True,
+        groups='projectops_core.group_projectops_project_manager,projectops_core.group_projectops_finance',
+        help='Total labour cost calculated strictly from approved worklogs.',
+    )
+    recorded_expense_cost = fields.Monetary(
+        string='Recorded Expense Cost',
+        currency_field='currency_id',
+        compute='_compute_project_costs',
+        store=True,
+        compute_sudo=True,
+        groups='projectops_core.group_projectops_project_manager,projectops_core.group_projectops_finance',
+        help='Total expense cost calculated strictly from approved expenses.',
+    )
+    recorded_project_cost = fields.Monetary(
+        string='Recorded Project Cost',
+        currency_field='currency_id',
+        compute='_compute_project_costs',
+        store=True,
+        compute_sudo=True,
+        groups='projectops_core.group_projectops_project_manager,projectops_core.group_projectops_finance',
+        help='Total recorded project cost (recorded labour cost + recorded expense cost).',
+    )
+    remaining_budget = fields.Monetary(
+        string='Remaining Cost Budget',
+        currency_field='currency_id',
+        compute='_compute_budget_metrics',
+        store=True,
+        compute_sudo=True,
+        groups='projectops_core.group_projectops_project_manager,projectops_core.group_projectops_finance',
+        help='Remaining cost budget (cost budget - recorded project cost).',
+    )
+    budget_utilization = fields.Float(
+        string='Budget Utilization (%)',
+        compute='_compute_budget_metrics',
+        store=True,
+        compute_sudo=True,
+        digits=(16, 2),
+        groups='projectops_core.group_projectops_project_manager,projectops_core.group_projectops_finance',
+        help='Percentage of cost budget utilized: (recorded project cost / cost budget) * 100.',
+    )
+    is_over_budget = fields.Boolean(
+        string='Over Budget',
+        compute='_compute_budget_metrics',
+        store=True,
+        compute_sudo=True,
+        groups='projectops_core.group_projectops_project_manager,projectops_core.group_projectops_finance',
+        help='True when cost budget is positive and recorded project cost exceeds cost budget.',
+    )
+    estimated_contribution = fields.Monetary(
+        string='Estimated Project Contribution',
+        currency_field='currency_id',
+        compute='_compute_budget_metrics',
+        store=True,
+        compute_sudo=True,
+        groups='projectops_core.group_projectops_project_manager,projectops_core.group_projectops_finance',
+        help='Estimated project contribution (contract value - recorded project cost).',
+    )
+    invoice_ids = fields.One2many(
+        'projectops.invoice',
+        'project_id',
+        string='Invoices',
+        groups='projectops_core.group_projectops_project_manager,projectops_core.group_projectops_finance',
+        help='Billing invoices associated with this project.',
+    )
+    invoice_count = fields.Integer(
+        string='Invoice Count',
+        compute='_compute_invoice_count',
+        groups='projectops_core.group_projectops_project_manager,projectops_core.group_projectops_finance',
+    )
+    total_billed_amount = fields.Monetary(
+        string='Total Billed Amount',
+        currency_field='currency_id',
+        compute='_compute_billing_metrics',
+        store=True,
+        compute_sudo=True,
+        groups='projectops_core.group_projectops_project_manager,projectops_core.group_projectops_finance',
+        help='Total amount across issued, partially paid, and paid project invoices.',
+    )
+    total_paid_amount = fields.Monetary(
+        string='Total Paid Amount',
+        currency_field='currency_id',
+        compute='_compute_billing_metrics',
+        store=True,
+        compute_sudo=True,
+        groups='projectops_core.group_projectops_project_manager,projectops_core.group_projectops_finance',
+        help='Total customer payments received across active project invoices.',
+    )
+    outstanding_billing_balance = fields.Monetary(
+        string='Outstanding Billing Balance',
+        currency_field='currency_id',
+        compute='_compute_billing_metrics',
+        store=True,
+        compute_sudo=True,
+        groups='projectops_core.group_projectops_project_manager,projectops_core.group_projectops_finance',
+        help='Remaining unpaid billing balance (Total Billed Amount - Total Paid Amount).',
+    )
+    overdue_invoice_count = fields.Integer(
+        string='Overdue Invoices',
+        compute='_compute_overdue_invoices',
+        groups='projectops_core.group_projectops_project_manager,projectops_core.group_projectops_finance',
+        help='Number of issued or partially paid invoices past their due date.',
+    )
+    has_overdue_billing = fields.Boolean(
+        string='Has Overdue Billing',
+        compute='_compute_overdue_invoices',
+        search='_search_has_overdue_billing',
+        groups='projectops_core.group_projectops_project_manager,projectops_core.group_projectops_finance',
+        help='True when the project has at least one overdue invoice.',
+    )
 
     privacy_visibility = fields.Selection(
         default='followers',
@@ -219,6 +341,133 @@ class ProjectProject(models.Model):
     def _compute_expense_count(self):
         for project in self:
             project.expense_count = len(project.expense_ids)
+
+    @api.depends('invoice_ids')
+    def _compute_invoice_count(self):
+        for project in self:
+            project.invoice_count = len(project.sudo().invoice_ids)
+
+    @api.depends(
+        'currency_id',
+        'company_id',
+        'invoice_ids.status',
+        'invoice_ids.amount',
+        'invoice_ids.paid_amount',
+        'invoice_ids.currency_id',
+        'invoice_ids.issue_date',
+    )
+    def _compute_billing_metrics(self):
+        today = fields.Date.context_today(self)
+        for project in self:
+            project_sudo = project.sudo()
+            target_currency = project_sudo.currency_id or project_sudo.company_id.currency_id
+            company = project_sudo.company_id or self.env.company
+            active_invoices = project_sudo.invoice_ids.filtered(
+                lambda inv: inv.status in ('issued', 'partially_paid', 'paid')
+            )
+            billed = 0.0
+            paid = 0.0
+            for inv in active_invoices:
+                inv_currency = inv.currency_id or target_currency
+                inv_amount = inv.amount or 0.0
+                inv_paid = inv.paid_amount or 0.0
+                if target_currency and inv_currency and inv_currency != target_currency:
+                    conv_date = inv.issue_date or today
+                    inv_amount = inv_currency._convert(inv_amount, target_currency, company, conv_date)
+                    inv_paid = inv_currency._convert(inv_paid, target_currency, company, conv_date)
+                billed += inv_amount
+                paid += inv_paid
+
+            if target_currency:
+                billed = target_currency.round(billed)
+                paid = target_currency.round(paid)
+                balance = target_currency.round(billed - paid)
+            else:
+                balance = billed - paid
+
+            project.total_billed_amount = billed
+            project.total_paid_amount = paid
+            project.outstanding_billing_balance = balance
+
+    @api.depends('invoice_ids.due_date', 'invoice_ids.outstanding_balance', 'invoice_ids.status')
+    def _compute_overdue_invoices(self):
+        for project in self:
+            overdue = project.sudo().invoice_ids.filtered('is_overdue')
+            project.overdue_invoice_count = len(overdue)
+            project.has_overdue_billing = bool(overdue)
+
+    def _search_has_overdue_billing(self, operator, value):
+        if operator not in ('=', '!=') or not isinstance(value, bool):
+            raise UserError("Unsupported search operator for has_overdue_billing.")
+        want_overdue = (operator == '=' and value) or (operator == '!=' and not value)
+        overdue_invoices = self.env['projectops.invoice'].sudo().search([('is_overdue', '=', True)])
+        project_ids = overdue_invoices.mapped('project_id').ids
+        if want_overdue:
+            return [('id', 'in', project_ids)]
+        return [('id', 'not in', project_ids)]
+
+    @api.depends(
+        'currency_id',
+        'company_id',
+        'worklog_ids.status',
+        'worklog_ids.unit_amount',
+        'worklog_ids.hourly_rate_snapshot',
+        'worklog_ids.recorded_cost',
+        'worklog_ids.currency_id',
+        'worklog_ids.date',
+        'expense_ids.status',
+        'expense_ids.total_amount',
+        'expense_ids.total_amount_currency',
+        'expense_ids.recorded_cost',
+        'expense_ids.currency_id',
+        'expense_ids.date',
+    )
+    def _compute_project_costs(self):
+        for project in self:
+            project_sudo = project.sudo()
+            target_currency = project_sudo.currency_id or project_sudo.company_id.currency_id
+            approved_worklogs = project_sudo.worklog_ids.filtered(lambda w: w.status == 'approved')
+            approved_expenses = project_sudo.expense_ids.filtered(lambda e: e.status == 'approved')
+
+            approved_hours = sum(approved_worklogs.mapped('unit_amount'))
+            labour_cost = sum(w._get_recorded_cost_in_currency(target_currency) for w in approved_worklogs)
+            expense_cost = sum(e._get_recorded_cost_in_currency(target_currency) for e in approved_expenses)
+
+            if target_currency:
+                labour_cost = target_currency.round(labour_cost)
+                expense_cost = target_currency.round(expense_cost)
+                total_cost = target_currency.round(labour_cost + expense_cost)
+            else:
+                total_cost = labour_cost + expense_cost
+
+            project.approved_hours = round(approved_hours, 2)
+            project.recorded_labour_cost = labour_cost
+            project.recorded_expense_cost = expense_cost
+            project.recorded_project_cost = total_cost
+
+    @api.depends('cost_budget', 'contract_value', 'recorded_project_cost', 'currency_id', 'company_id')
+    def _compute_budget_metrics(self):
+        for project in self:
+            project_sudo = project.sudo()
+            currency = project_sudo.currency_id or project_sudo.company_id.currency_id
+            cost = project_sudo.recorded_project_cost or 0.0
+            budget = project_sudo.cost_budget or 0.0
+            contract = project_sudo.contract_value or 0.0
+
+            remaining = budget - cost
+            contribution = contract - cost
+            if currency:
+                remaining = currency.round(remaining)
+                contribution = currency.round(contribution)
+
+            project.remaining_budget = remaining
+            project.estimated_contribution = contribution
+            if budget > 0.0:
+                project.budget_utilization = round((cost / budget) * 100.0, 2)
+                project.is_over_budget = cost > budget
+            else:
+                project.budget_utilization = 0.0
+                project.is_over_budget = False
 
     @api.depends('task_ids.status', 'task_ids.active')
     def _compute_project_progress(self):

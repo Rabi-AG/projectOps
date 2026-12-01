@@ -9,3 +9,5 @@ from . import project_task
 from . import account_analytic_line
 from . import hr_expense
 from . import projectops_approval_log
+from . import projectops_invoice
+from . import projectops_payment
